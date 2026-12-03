@@ -26,7 +26,7 @@ def collate_text(save_path: str, text_key: str = "text", exclude_keys: list[str]
         for config in tqdm(configs):
             dataset = load_dataset(ds_repo, config, split="train", streaming=True)
             dataset = dataset.select_columns([text_key])
-            for example in dataset:
+            for example in tqdm(dataset):
                 text = example.get(text_key)
                 if text:
                     f.write(text + "\n")
