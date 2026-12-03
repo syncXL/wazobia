@@ -4,7 +4,7 @@ from pydantic import AliasChoices, Field
 class Settings(BaseSettings):
     hf_token: str
     hf_dataset_repo: str = Field(
-        validation_alias=AliasChoices("HF_DATASET_REPO", "HF_BUCKET")
+        validation_alias=AliasChoices("HF_DATASET_REPO", "HF_DATASET")
     )
     model_config = SettingsConfigDict(env_file='.env')
 
