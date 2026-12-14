@@ -6,10 +6,11 @@ from typing import Literal
 @dataclass(frozen=True, slots=True)
 class Corpus:
     repo_id: str
-    output_repo_id: str | None = None
+    output_repo_id: str = ""
     include_lang_as_arg: bool = False
     ingest_strategy: Literal['base', 'parquet'] = 'base'
     splits: Mapping[str, str | None] = field(default_factory=dict)
+    benchmark: str = field(default="test")
     languages: Mapping[str, str | None] = field(default_factory=dict)
     columns: Mapping[str, str] = field(default_factory=dict)
     corpus_name: str | None = None

@@ -1,4 +1,5 @@
 import gc
+import math
 import os
 import shutil
 from collections import defaultdict
@@ -7,12 +8,13 @@ from functools import partial
 from itertools import product
 from pathlib import Path
 
-import ray
+import pyarrow as pa
 import pyarrow.parquet as pq
+import ray
 from datasets import Audio, Features, IterableDataset, load_dataset
 from huggingface_hub import HfFileSystem
 
-from wazobia import config as env_config
+from wazobia import settings as env_config
 from wazobia.file_manager import manager
 from wazobia.ledger import ledger
 from wazobia.workflows.dataprep import (
@@ -70,6 +72,103 @@ def _compile_manifest(
     return manifest
 
 
+def _write_capped_batches(
+    ray_ds_stream_: ray.data.Dataset,
+    output_path: Path,
+    max_duration_s: float,
+    max_samples: int | None = None,
+    min_rows_per_file: int = 10_000,
+    row_group_size: int = 100,
+) -> bool:
+    """Stream processed batches to partitioned Parquet files within duration/sample caps.
+
+    Returns True when a duration or sample cap stopped ingestion early.
+    """
+    partition_cols = ("corpus", "split", "language")
+    write_schema = pa.schema(
+        [field for field in audio_tools.TARGET_SCHEMA if field.name not in partition_cols]
+    )
+    total_samples = 0
+    total_duration_s = 0.0
+    hit_cap = False
+    writers: dict[tuple[str, str, str], tuple[pq.ParquetWriter, int]] = {}
+    file_counters: dict[tuple[str, str, str], int] = defaultdict(int)
+
+    def _flush_slice(sub_batch: pa.Table) -> None:
+        part_key = (
+            str(sub_batch["corpus"][0].as_py()),
+            str(sub_batch["split"][0].as_py()),
+            str(sub_batch["language"][0].as_py()),
+        )
+        data_batch = sub_batch.drop(list(partition_cols)).cast(write_schema, safe=True)
+        part_dir = (
+            Path(output_path)
+            / f"corpus={part_key[0]}"
+            / f"split={part_key[1]}"
+            / f"language={part_key[2]}"
+        )
+        part_dir.mkdir(parents=True, exist_ok=True)
+        writer_entry = writers.get(part_key)
+        if writer_entry is None:
+            idx = file_counters[part_key]
+            file_counters[part_key] += 1
+            writer = pq.ParquetWriter(
+                str(part_dir / f"part-{idx:05d}.parquet"),
+                write_schema,
+            )
+            rows_written = 0
+        else:
+            writer, rows_written = writer_entry
+
+        writer.write_table(data_batch, row_group_size=row_group_size)
+        rows_written += len(data_batch)
+        if rows_written >= min_rows_per_file:
+            writer.close()
+            writers.pop(part_key, None)
+        else:
+            writers[part_key] = (writer, rows_written)
+
+    it = iter(
+        ray_ds_stream_.iter_batches(
+            batch_size=_ray_batch_size(),
+            batch_format="pyarrow",
+            prefetch_batches=1,
+        )
+    )
+    try:
+        for batch in it:
+            if len(batch) == 0:
+                continue
+            durations = batch["duration_sec"].to_pylist()
+            keep_count = 0
+            for dur in durations:
+                if max_samples is not None and total_samples >= max_samples:
+                    hit_cap = True
+                    break
+                row_dur = (
+                    float(dur)
+                    if dur is not None and math.isfinite(dur) and dur > 0
+                    else 0.0
+                )
+                if total_duration_s + row_dur > max_duration_s:
+                    hit_cap = True
+                    break
+                total_samples += 1
+                total_duration_s += row_dur
+                keep_count += 1
+
+            if keep_count > 0:
+                _flush_slice(batch.slice(0, keep_count))
+            if hit_cap:
+                break
+    finally:
+        if hasattr(it, "close"):
+            it.close()
+        for writer, _ in writers.values():
+            writer.close()
+    return hit_cap
+
+
 class CorpusCompiler:
     def __init__(self):
         self.register_strategy = {
@@ -87,13 +186,65 @@ class CorpusCompiler:
         output_dir: str,
         accx: metrics.MetricsAccumulator,
         ds_config: config.Corpus,
-        storage: manager.HFDatasetRepo):
+        storage: manager.HFDatasetRepo,
+        max_duration_s: float | None = None,
+        max_samples: int | None = None):
+        if max_duration_s is not None and max_duration_s < 0:
+            raise ValueError(f"max_duration_s must be non-negative, got {max_duration_s}")
+        if max_samples is not None and max_samples < 0:
+            raise ValueError(f"max_samples must be non-negative, got {max_samples}")
         ledger_pth = output_dir + "/ledger"
         strategy = ds_config.ingest_strategy
         corpus_ledger = ledger.CorpusLedger(ledger_pth, repo_id=ds_config.repo_id, repo_type="dataset")
         corpus_content = self.register_strategy[strategy](corpus_ledger, ds_config)
-        self.ingest_strategy[strategy](output_dir, ds_config, corpus_ledger, accx, storage, corpus_content)
+        self.ingest_strategy[strategy](
+            output_dir,
+            ds_config,
+            corpus_ledger,
+            accx,
+            storage,
+            corpus_content,
+            max_duration_s=max_duration_s,
+            max_samples=max_samples,
+        )
         print("Done!!!")
+
+    @staticmethod
+    def _language_usage(
+        accx: metrics.MetricsAccumulator,
+        corpus_name: str,
+        language: str,
+    ) -> tuple[int, float]:
+        """Return total samples and duration (seconds) already accumulated for (corpus, language)."""
+        total_samples = 0
+        total_duration_s = 0.0
+        for (c, _split, lang), gs in accx.groups.items():
+            if c == corpus_name and lang == language:
+                total_samples += gs.count
+                total_duration_s += gs.hours * 3600.0
+        return total_samples, total_duration_s
+
+    @staticmethod
+    def _remaining_budget(
+        accx: metrics.MetricsAccumulator,
+        corpus_name: str,
+        language: str,
+        max_duration_s: float | None,
+        max_samples: int | None,
+    ) -> tuple[int | None, float | None, bool]:
+        """Return (remaining_samples, remaining_duration_s, is_exhausted)."""
+        if max_duration_s is None and max_samples is None:
+            return None, None, False
+        used_samples, used_duration_s = CorpusCompiler._language_usage(
+            accx, corpus_name, language
+        )
+        rem_samples = None if max_samples is None else max(0, max_samples - used_samples)
+        rem_duration_s = None if max_duration_s is None else max(0.0, max_duration_s - used_duration_s)
+        exhausted = (
+            (rem_samples is not None and rem_samples <= 0)
+            or (rem_duration_s is not None and rem_duration_s <= 0.0)
+        )
+        return rem_samples, rem_duration_s, exhausted
 
 
     def get_files_from_path(self, fp: str) -> list[str]:
@@ -102,8 +253,27 @@ class CorpusCompiler:
         files = fs.glob(fp)
         return files
 
-    def _process_batches(self, ray_ds_stream_: ray.data.Dataset, lang, split, corpus, output_path, unuttered_words: Sequence[str] | None = None,audio_column: str = "audio", remove_numbers=False, normalizer: str | None = None):
-        
+    def _process_batches(
+        self,
+        ray_ds_stream_: ray.data.Dataset,
+        lang,
+        split,
+        corpus,
+        output_path,
+        unuttered_words: Sequence[str] | None = None,
+        audio_column: str = "audio",
+        remove_numbers=False,
+        normalizer: str | None = None,
+        max_duration_s: float | None = None,
+        max_samples: int | None = None,
+    ) -> tuple[Path, bool]:
+        if max_samples is not None:
+            if max_samples <= 0:
+                return output_path, True
+            ray_ds_stream_ = ray_ds_stream_.limit(max_samples)
+        if max_duration_s is not None and max_duration_s <= 0:
+            return output_path, True
+
         ray_ds_stream_ = ray_ds_stream_.map_batches(
             text_tools_corpus.TextProcessor,
             fn_constructor_kwargs={"lang" : lang, "remove_numbers" : remove_numbers, "unuttered_words": unuttered_words, "normalizer": normalizer},
@@ -135,13 +305,21 @@ class CorpusCompiler:
         )
 
         try:
+            if max_duration_s is not None:
+                hit_cap = _write_capped_batches(
+                    ray_ds_stream_,
+                    Path(output_path),
+                    max_duration_s=max_duration_s,
+                    max_samples=max_samples,
+                )
+                return output_path, hit_cap
             ray_ds_stream_.write_parquet(
                 str(output_path),
                 partition_cols=["corpus", "split", "language"],
                 min_rows_per_file=10_000,
                 row_group_size=100
             )
-            return output_path
+            return output_path, False
         finally:
             # Drop the lazy Ray plan promptly so completed shard references can
             # be reclaimed before the next shard starts.
@@ -184,7 +362,9 @@ class CorpusCompiler:
 
     def _register_files_by_streaming(self,
         corpus_ledger: ledger.CorpusLedger,
-        ds_config: config.Corpus) -> None:
+        ds_config: config.Corpus) -> dict[tuple[str, str], list[str]]:
+        if not ds_config.languages:
+            raise ValueError(f"No languages configured for {ds_config.repo_id}")
         corpus_content = {}
         splits = list(ds_config.splits.keys())
         fpaths = []
@@ -278,20 +458,21 @@ class CorpusCompiler:
                     ds = ds.cast_column(col_name, Audio(decode=False))
 
         # 2. Now apply column removals, shuffle, and renames
+        ds_cols = set(ds.column_names or ())
         remove_cols = [
-            column for column in (remove_cols or []) if column in ds.column_names
+            column for column in (remove_cols or []) if not ds_cols or column in ds_cols
         ]
         if remove_cols:
             ds = ds.remove_columns(remove_cols)
 
         ds = ds.shuffle(seed=42, buffer_size=_shuffle_buffer_size())
 
+        ds_cols = set(ds.column_names or ())
         rename_cols = {
             source: target
             for source, target in (rename_cols or {}).items()
             if source != target
-            and source in ds.column_names
-            and target not in ds.column_names
+            and (not ds_cols or (source in ds_cols and target not in ds_cols))
         }
         if rename_cols:
             ds = ds.rename_columns(rename_cols)
@@ -309,43 +490,73 @@ class CorpusCompiler:
         corpus_ledger: ledger.CorpusLedger,
         accx: metrics.MetricsAccumulator,
         storage: manager.HFDatasetRepo,
-        corpus_content: Mapping[tuple, str]
+        corpus_content: Mapping[tuple, Sequence[str]],
+        max_duration_s: float | None = None,
+        max_samples: int | None = None,
     ):
         entities = corpus_ledger.claim()
+        exhausted_languages: set[tuple[str, str]] = set()
+        name = (ds_config.corpus_name or ds_config.repo_id.split("/")[-1]).lower()
         for (lang, split), source_files in corpus_content.items():
             source_file_set = set(source_files)
             selected_entities = [x for x in entities if x["filename"] in source_file_set]
+            new_lang = ds_config.languages.get(lang) or lang
+            new_split = ds_config.splits.get(split) or split
+            lang_partition = _language_partition(new_lang)
             for entity in selected_entities:
                 if entity["status"] == "completed" and \
                     self._resume_completed_shard(entity, corpus_ledger, accx, output_dir, storage):
                         continue
+                if (name, lang_partition) in exhausted_languages:
+                    continue
+                rem_samples, rem_duration_s, exhausted = self._remaining_budget(
+                    accx, name, lang_partition, max_duration_s, max_samples
+                )
+                if exhausted:
+                    exhausted_languages.add((name, lang_partition))
+                    continue
                 if ds_config.include_lang_as_arg:
                     corpus_hf = load_dataset(ds_config.repo_id, lang, split=split, streaming=True)
                 else:
                     corpus_hf = load_dataset(ds_config.repo_id, split=split, streaming=True)
                 try:
                     corpus_hf = self._prepare_data(corpus_hf, ds_config.exclude_cols, ds_config.columns)
-                    new_lang = ds_config.languages.get(lang) or lang
-                    new_split = ds_config.splits.get(split) or split
-                    shard_dir = Path(output_dir) / "staging" / utils.shard_id(entity["filename"])
-                    name = (ds_config.corpus_name or ds_config.repo_id.split("/")[-1]).lower()
+                    shard_dir = (Path(output_dir) / "staging" / utils.shard_id(entity["filename"])).resolve()
+                    if shard_dir.exists():
+                        shutil.rmtree(shard_dir)
                     ray_ds_stream_ = ray.data.from_huggingface(corpus_hf)
                     u_words = (ds_config.exclude_annotations or {}).get(new_lang)
-                    self._process_batches(ray_ds_stream_, new_lang, new_split, name, shard_dir.resolve(), unuttered_words=u_words, normalizer=ds_config.normalize)
-                    out_files = _unique_parquet_names(list(shard_dir.rglob("*.parquet")), utils.shard_id(entity["filename"]))
+                    _, hit_cap = self._process_batches(
+                        ray_ds_stream_,
+                        new_lang,
+                        new_split,
+                        name,
+                        shard_dir,
+                        unuttered_words=u_words,
+                        normalizer=ds_config.normalize,
+                        max_duration_s=rem_duration_s,
+                        max_samples=rem_samples,
+                    )
+                    if hit_cap:
+                        exhausted_languages.add((name, lang_partition))
+                    shard_files = list(shard_dir.rglob("*.parquet")) if shard_dir.is_dir() else []
+                    out_files = _unique_parquet_names(shard_files, utils.shard_id(entity["filename"]))
                     if not out_files:
+                        if hit_cap:
+                            shutil.rmtree(shard_dir, ignore_errors=True)
+                            continue
                         raise RuntimeError(f"No Parquet files produced for shard {entity['filename']}")
 
                     if ds_config.compile_text is True or split in (ds_config.compile_text or []):
                         manifest = _compile_manifest(
                             out_files, output_dir, name, new_split,
-                            _language_partition(new_lang), normalizer=ds_config.normalize,
+                            lang_partition, normalizer=ds_config.normalize,
                         )
                         failed = storage.upload([manifest], local_dir=output_dir)
                         if failed:
                             raise ValueError(f"Failed to upload transcript manifest {failed}")
 
-                    accx.update_shard_from_local(out_files, name, new_split, _language_partition(new_lang), identity=entity["filename"])
+                    accx.update_shard_from_local(out_files, name, new_split, lang_partition, identity=entity["filename"])
 
                     self._persist_metrics(accx, output_dir, storage)
 
@@ -371,18 +582,33 @@ class CorpusCompiler:
         corpus_ledger: ledger.CorpusLedger,
         accx: metrics.MetricsAccumulator,
         storage: manager.HFDatasetRepo,
-        corpus_content: Mapping[tuple, str]
+        corpus_content: Mapping[tuple, Sequence[str]],
+        max_duration_s: float | None = None,
+        max_samples: int | None = None,
     ):
         pending_uploads = []
         entities = corpus_ledger.claim()
         hf_fs = HfFileSystem(token=env_config.settings.hf_token)
+        exhausted_languages: set[tuple[str, str]] = set()
+        name = (ds_config.corpus_name or ds_config.repo_id.split("/")[-1]).lower()
         for (lang, split), source_files in corpus_content.items():
             source_file_set = set(source_files)
             selected_entities = [x for x in entities if x["filename"] in source_file_set]
+            new_lang = ds_config.languages.get(lang) or lang
+            new_split = ds_config.splits.get(split) or split
+            lang_partition = _language_partition(new_lang)
             for entity in selected_entities:
                 if entity["status"] == "completed" and self._resume_completed_shard(
                     entity, corpus_ledger, accx, output_dir, storage
                 ):
+                    continue
+                if (name, lang_partition) in exhausted_languages:
+                    continue
+                rem_samples, rem_duration_s, exhausted = self._remaining_budget(
+                    accx, name, lang_partition, max_duration_s, max_samples
+                )
+                if exhausted:
+                    exhausted_languages.add((name, lang_partition))
                     continue
                 ray_ds = ray.data.read_parquet(entity["filename"], filesystem=hf_fs)
                 rename_cols = {
@@ -396,14 +622,23 @@ class CorpusCompiler:
                     drop_cols = [c for c in ds_config.exclude_cols if c in ray_ds.schema().names]
                     if drop_cols:
                         ray_ds = ray_ds.drop_columns(drop_cols)
-                new_lang = ds_config.languages.get(lang) or lang
-                new_split = ds_config.splits.get(split) or split
-                name = (ds_config.corpus_name or ds_config.repo_id.split("/")[-1]).lower()
                 shard_dir = (Path(output_dir) / "staging" / utils.shard_id(entity["filename"])).resolve()
                 if shard_dir.exists():
                     shutil.rmtree(shard_dir)
                 u_words = (ds_config.exclude_annotations or {}).get(new_lang)
-                self._process_batches(ray_ds, new_lang, new_split, name, shard_dir, unuttered_words=u_words, normalizer=ds_config.normalize)
+                _, hit_cap = self._process_batches(
+                    ray_ds,
+                    new_lang,
+                    new_split,
+                    name,
+                    shard_dir,
+                    unuttered_words=u_words,
+                    normalizer=ds_config.normalize,
+                    max_duration_s=rem_duration_s,
+                    max_samples=rem_samples,
+                )
+                if hit_cap:
+                    exhausted_languages.add((name, lang_partition))
                 shard_files = sorted(shard_dir.rglob("*.parquet")) if shard_dir.is_dir() else []
                 print(
                     "[shard-write-check] "
@@ -421,17 +656,20 @@ class CorpusCompiler:
 
                 out_files = _unique_parquet_names(shard_files, utils.shard_id(entity["filename"]))
                 if not out_files:
+                    if hit_cap:
+                        shutil.rmtree(shard_dir, ignore_errors=True)
+                        continue
                     raise RuntimeError(f"No Parquet files produced for shard {entity['filename']}")
                 if ds_config.compile_text is True or split in (ds_config.compile_text or []):
                     manifest = _compile_manifest(
                         out_files, output_dir, name, new_split,
-                        _language_partition(new_lang), normalizer=ds_config.normalize,
+                        lang_partition, normalizer=ds_config.normalize,
                     )
                     failed = storage.upload([manifest], local_dir=output_dir)
                     if failed:
                         raise ValueError(f"Failed to upload transcript manifest {failed}")
                 accx.update_shard_from_local(
-                    out_files, name, new_split, _language_partition(new_lang),
+                    out_files, name, new_split, lang_partition,
                     identity=entity["filename"],
                 )
                 corpus_ledger.mark_completed(entity["filename"], out_files)

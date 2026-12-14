@@ -2,7 +2,6 @@ import os
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 
 import gc
-import os
 from pathlib import Path
 
 import datasets
@@ -11,7 +10,7 @@ import polars as pl
 import pyarrow as pa
 import ray
 
-from wazobia import config
+from wazobia import settings
 from wazobia.file_manager import manager
 from wazobia.workflows.dataprep import (
     metrics,
@@ -24,11 +23,12 @@ from wazobia.workflows.dataprep.corpora import config as corpus_config
 class DataPrepCLI:
 
     def __init__(self) -> None:
-        self.settings = config.settings
+        self.settings = settings.settings
         self.storage = manager.HFDatasetRepo(self.settings.hf_dataset_repo, self.settings.hf_token)
 
     @staticmethod
     def _load_configs(config_name: str) -> corpus_config.Corpora:
+        config_name = config_name.removesuffix(".yaml")
         if not config_name.replace("_", "").replace("-", "").isalnum():
             raise ValueError(f"Invalid config name: {config_name!r}")
         config_path = Path(__file__).parent / "corpora/config" / f"{config_name}.yaml"
@@ -69,24 +69,40 @@ class DataPrepCLI:
             if ray_ver < (2, 49):
                 print("⚠️  Warning: ray version < 2.49 may have performance issues")
 
-    def run_full(self, output_dir: str, load_from_hf: bool = False, config_name: str = "corpora"):
+    def _run_pipeline(
+        self,
+        output_dir: str,
+        load_from_hf: bool = False,
+        config_name: str = "corpora",
+        max_duration_s: float | None = None,
+        max_samples: int | None = None,
+    ) -> None:
         self.configs = self._load_configs(config_name)
+        out_root = Path(output_dir)
+        metrics_pkl = out_root / "metrics" / "metrics.pkl"
         if load_from_hf:
-            self.storage.download(output_dir + "/ledger", "ledger")
-            self.storage.download(output_dir + "/metrics/metrics.pkl", "metrics/metrics.pkl")
-        accumulator = metrics.MetricsAccumulator(output_dir + "/metrics/metrics.pkl")
+            self.storage.download(str(out_root / "ledger"), "ledger")
+            self.storage.download(str(metrics_pkl), "metrics/metrics.pkl")
+        accumulator = metrics.MetricsAccumulator(str(metrics_pkl))
         corpiler = base.CorpusCompiler()
         for cname, cconfig in self.configs.corpora.items():
-            print(f"Processing  {cname}")
+            print(f"Processing {cname}")
             corpus_storage = (
                 manager.HFDatasetRepo(cconfig.output_repo_id, self.settings.hf_token)
                 if cconfig.output_repo_id
                 else self.storage
             )
-            corpiler(output_dir, accumulator, cconfig, corpus_storage)
+            corpiler(
+                output_dir,
+                accumulator,
+                cconfig,
+                corpus_storage,
+                max_duration_s=max_duration_s,
+                max_samples=max_samples,
+            )
             gc.collect()
             print(f"{cname} completed")
-        metrics_dir = Path(output_dir) / "metrics"
+        metrics_dir = out_root / "metrics"
         metrics_dir.mkdir(parents=True, exist_ok=True)
         tsv_path = metrics_dir / "metrics.tsv"
         accumulator.write_tsv(str(tsv_path))
@@ -94,11 +110,31 @@ class DataPrepCLI:
         failed = self.storage.upload([accumulator.state_path, tsv_path], local_dir=output_dir)
         if failed:
             raise ValueError(f"Failed to upload final metrics {failed}")
-        readme_path = Path(output_dir) / "README.md"
+        readme_path = out_root / "README.md"
         readme_path.write_text(base.build_dataset_readme(self.configs), encoding="utf-8")
         failed = self.storage.upload([readme_path], local_dir=output_dir)
         if failed:
             raise ValueError(f"Failed to upload dataset README {failed}")
+
+    def run_full(self, output_dir: str, load_from_hf: bool = False, config_name: str = "corpora"):
+        self._run_pipeline(output_dir, load_from_hf=load_from_hf, config_name=config_name)
+
+    def run_leaderboard(
+        self,
+        output_dir: str,
+        load_from_hf: bool = False,
+        max_duration_s: float = 18_000,
+        max_samples: int = 15_000,
+        config_name: str = "benchmark",
+    ):
+        self._run_pipeline(
+            output_dir,
+            load_from_hf=load_from_hf,
+            config_name=config_name,
+            max_duration_s=max_duration_s,
+            max_samples=max_samples,
+        )
+
 
 if __name__ == "__main__":
     if not ray.is_initialized():

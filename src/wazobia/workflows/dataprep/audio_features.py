@@ -124,8 +124,9 @@ class AudioFeatureProcessor:
             "spectral_bandwidth_hz": pa.float32(),
         }
 
-        if "duration_sec" in batch.column_names:
-            batch = batch.drop(["duration_sec"])
+        existing_feature_cols = [name for name in feature_types if name in batch.column_names]
+        if existing_feature_cols:
+            batch = batch.drop(existing_feature_cols)
 
         for name, dtype in feature_types.items():
             values = [item[name] for item in features]

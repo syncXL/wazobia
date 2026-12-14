@@ -3,7 +3,7 @@ from tqdm import tqdm
 
 from datasets import get_dataset_config_names, load_dataset
 
-from wazobia.config import settings
+from wazobia.settings import settings
 
 
 

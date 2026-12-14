@@ -27,9 +27,16 @@ class TextProcessor:
         self.homophones = text_tools.HomophoneMapper(Path(__file__).parent / "pcm_homophones.yaml") if lang.startswith("pcm") else None
 
     def __call__(self, batch: pa.Table) -> pa.Table:
-        transcriptions = batch["transcript"].to_pylist()
+        text_col = (
+            "transcript"
+            if "transcript" in batch.column_names
+            else "transcription"
+            if "transcription" in batch.column_names
+            else "text"
+        )
+        transcriptions = batch[text_col].to_pylist()
         processed_transcriptions = []
-        iso_lang = self.lang_mapping[self.lang]
+        iso_lang = self.lang_mapping.get(self.lang, self.lang)
         for text in transcriptions:
             text = "" if text is None else str(text)
             if not text.strip():
@@ -52,7 +59,8 @@ class TextProcessor:
                 processed_text = text_tools.wazobia_normalize(text, iso_lang, self.remove_numbers)
             processed_transcriptions.append(processed_text)
 
-        batch = batch.drop(["transcript"]).append_column(
+        drop_cols = [col for col in dict.fromkeys((text_col, "transcription")) if col in batch.column_names]
+        batch = batch.drop(drop_cols).append_column(
             "transcription", pa.array(processed_transcriptions, type=pa.string())
         )
 

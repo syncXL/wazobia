@@ -1,0 +1,181 @@
+corpora:
+  - afrispeech:
+      corpus_name: afrispeech
+      repo_id: nolimitsxl/wazobia-asr
+      include_lang_as_arg: True
+      ingest_strategy: base
+      splits:
+        - test: test
+      languages:
+        - afrispeech_hau: hau
+        - afrispeech_ibo: ibo
+        - afrispeech_pcm: pcm
+        - afrispeech_yor: yor
+
+  - africanvoices:
+      corpus_name: africanvoices
+      repo_id: nolimitsxl/wazobia-asr
+      include_lang_as_arg: True
+      ingest_strategy: base
+      splits:
+        - test: test
+      languages:
+        - africanvoices_hau: hau
+        - africanvoices_ibo: ibo
+        - africanvoices_pcm: pcm
+        - africanvoices_yor: yor
+
+  - fleurs:
+      repo_id: google/fleurs
+      include_lang_as_arg: True
+      ingest_strategy: base
+      splits:
+        - test: test
+      languages:
+        - ha_ng: hau
+        - yo_ng: yor
+        - ig_ng: ibo
+        - sw_ke: swa
+        - am_et: amh
+        - om_et: orm
+        - ff_sn: fuv
+        - zu_za: zul
+        - sn_zw: sna
+        - so_so: som
+        - xh_za: xho
+        - ny_mw: nya
+        - wo_sn: wol
+        - lg_ug: lug
+        - ln_cd: lin
+        - luo_ke: luo
+
+  - naijavoices:
+      corpus_name: naijavoices
+      repo_id: nolimitsxl/wazobia-asr
+      include_lang_as_arg: True
+      ingest_strategy: base
+      splits:
+        - test: test
+      languages:
+        - naijavoices_hau: hau
+        - naijavoices_ibo: ibo
+        - naijavoices_yor: yor
+
+  - yecs:
+      corpus_name: yecs
+      repo_id: nolimitsxl/wazobia-asr
+      include_lang_as_arg: True
+      ingest_strategy: base
+      splits:
+        - validation: test
+      languages:
+        - yecs_yor: yor
+
+  - clearvoice:
+      corpus_name: clearvoice
+      repo_id: nolimitsxl/wazobia-asr
+      include_lang_as_arg: True
+      ingest_strategy: base
+      splits:
+        - test: test
+      languages:
+        - clearvoice_hau: hau
+
+  - igbosync:
+      corpus_name: igbosync
+      repo_id: nolimitsxl/wazobia-asr
+      include_lang_as_arg: True
+      ingest_strategy: base
+      splits:
+        - validation: test
+      languages:
+        - igbosync_ibo: ibo
+
+  - ngpidgin:
+      corpus_name: ngpidgin
+      repo_id: nolimitsxl/wazobia-asr
+      include_lang_as_arg: True
+      ingest_strategy: base
+      splits:
+        - test: test
+      languages:
+        - ngpidgin_pcm: pcm
+
+  - waxalnlp:
+      repo_id: google/WaxalNLP
+      include_lang_as_arg: True
+      ingest_strategy: base
+      splits:
+        - test: test
+      languages:
+        - aka_asr_v2: aka
+        - amh_asr_v2: amh
+        - ewe_asr: ewe
+        - ful_asr: ful
+        - lin_asr: lin
+        - lug_asr: lug
+        - mlg_asr: mlg
+        - orm_asr_v2: orm
+        - tir_asr_v2: tir
+        - sna_asr: sna
+      columns:
+        - transcription: transcript
+
+  - african_next_voices:
+      repo_id: dsfsi-anv/za-african-next-voices
+      include_lang_as_arg: True
+      ingest_strategy: base
+      splits:
+        test: test
+      languages:
+        - zul: zul
+        - sot: sot
+        - xho: xho
+        - tsn: tsn
+
+  - multilingual_nchlt:
+      repo_id: dsfsi-anv/multilingual-nchlt-dataset
+      include_lang_as_arg: True
+      ingest_strategy: base
+      splits:
+        test: test
+      languages:
+        - sot: sot
+        - tsn: tsn
+        - xho: xho
+        - zul: zul
+      columns:
+        - text: transcript
+
+  - asr_africa:
+      repo_id: asr-africa/ASRAfricaDataEfficiencyBenchmark
+      include_lang_as_arg: True
+      ingest_strategy: base
+      splits:
+        test: test
+      languages:
+        - Akan: aka
+        - Amharic: amh
+        - Bambara: bam
+        - Ewe: ewe
+        - Fula: ful
+        - Luganda: lug
+        - Shona: sna
+        - Wolof: wol
+        - Xhosa: xho
+        - Zulu: zul
+        - Hausa: hau
+        - Igbo: ibo
+        - Yoruba: yor
+        - Kinyarwanda: kin
+        - Oromo: orm
+      columns:
+        - raw_transcription: transcript
+      exclude_cols:
+        - num_samples
+        - path
+        - transcription
+        - gender
+        - lang_id
+        - lang_group_id
+        - length

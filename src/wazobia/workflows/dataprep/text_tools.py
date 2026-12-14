@@ -16,18 +16,116 @@ from unidecode import unidecode
 
 norm_config = norm_config_module.norm_config  # type: ignore
 DIGITS = set("0123456789")
+ASCII_LOWER = set("abcdefghijklmnopqrstuvwxyz")
+TONE_MARKS = set("\u0300\u0301\u0302\u0304\u030c")
+
+
+def _ethiopic_letters() -> set[str]:
+    ranges = ((0x1200, 0x135A), (0x1380, 0x138F), (0x2D80, 0x2DDF), (0xAB00, 0xAB2F))
+    return {
+        chr(cp)
+        for start, end in ranges
+        for cp in range(start, end + 1)
+        if unicodedata.category(chr(cp)).startswith("L")
+    }
+
+
+ETHIOPIC_LETTERS = _ethiopic_letters()
+ETHIOPIC_MARKS = set("\u135d\u135e\u135f")
+ETHIOPIC_EXTRA_PUNC = "\u1360\u1367\u1368"
+AMH_HOMOPHONE_MAP = {
+    "[ሐኀ]": "ሀ",
+    "[ሑኁ]": "ሁ",
+    "[ሒኂ]": "ሂ",
+    "[ሓኃ]": "ሃ",
+    "[ሔኄ]": "ሄ",
+    "[ሕኅ]": "ህ",
+    "[ሖኆ]": "ሆ",
+    "ሗ": "ኋ",
+    "ሠ": "ሰ",
+    "ሡ": "ሱ",
+    "ሢ": "ሲ",
+    "ሣ": "ሳ",
+    "ሤ": "ሴ",
+    "ሥ": "ስ",
+    "ሦ": "ሶ",
+    "ሧ": "ሷ",
+    "ዐ": "አ",
+    "ዑ": "ኡ",
+    "ዒ": "ኢ",
+    "ዓ": "ኣ",
+    "ዔ": "ኤ",
+    "ዕ": "እ",
+    "ዖ": "ኦ",
+    "ፀ": "ጸ",
+    "ፁ": "ጹ",
+    "ፂ": "ጺ",
+    "ፃ": "ጻ",
+    "ፄ": "ጼ",
+    "ፅ": "ጽ",
+    "ፆ": "ጾ",
+    "ፇ": "ጿ",
+}
+
 BASE = {
     "yor": set("abdefghijklmnoprstuwy"),
     "ibo": set("abcdefghijklmnoprstuvwyz"),
     "hau": set("abcdefghijklmnorstuwyz") | set("ɓɗƙƴ"),
     "pcm": set("abcdefghijklmnopqrstuvwxyz"),
     "eng": set("abcdefghijklmnopqrstuvwxyz"),
+    "swa": ASCII_LOWER,
+    "amh": ASCII_LOWER | ETHIOPIC_LETTERS,
+    "tir": ASCII_LOWER | ETHIOPIC_LETTERS,
+    "orm": ASCII_LOWER,
+    "ful": ASCII_LOWER | set("ɓɗƴŋɲ"),
+    "fuv": ASCII_LOWER | set("ɓɗƴŋɲ"),
+    "zul": ASCII_LOWER,
+    "xho": ASCII_LOWER,
+    "sna": ASCII_LOWER,
+    "som": ASCII_LOWER,
+    "nya": ASCII_LOWER,
+    "wol": ASCII_LOWER | set("ŋ"),
+    "lug": ASCII_LOWER | set("ŋ"),
+    "lin": ASCII_LOWER | set("ɛɔ"),
+    "sot": ASCII_LOWER,
+    "tsn": ASCII_LOWER,
+    "luo": ASCII_LOWER,
+    "aka": ASCII_LOWER | set("ɛɔ"),
+    "ewe": ASCII_LOWER | set("ɖɛƒɣŋʋɔ"),
+    "bam": ASCII_LOWER | set("ɛɔɲŋ"),
+    "mlg": ASCII_LOWER,
+    "kin": ASCII_LOWER,
+    "kik": ASCII_LOWER,
 }
 MARKS = {
     "yor": set("\u0323\u0300\u0301\u0304"),
     "ibo": set("\u0323\u0307\u0300\u0301\u0304"),   # dot below, dot above (ṅ), tones
     "hau": set("\u0300\u0301\u0302\u0304"),
-    "pcm": set(), "eng": set(),
+    "pcm": set(),
+    "eng": set(),
+    "swa": set(),
+    "amh": ETHIOPIC_MARKS,
+    "tir": ETHIOPIC_MARKS,
+    "orm": set(),
+    "ful": set("\u0303"),                            # tilde (ñ)
+    "fuv": set("\u0303"),
+    "zul": set(),
+    "xho": set(),
+    "sna": set(),
+    "som": set(),
+    "nya": set("\u0302"),                            # circumflex (ŵ)
+    "wol": set("\u0300\u0301\u0303\u0308"),          # à, é/ó, ñ, ë
+    "lug": set(),
+    "lin": TONE_MARKS,
+    "sot": set(),
+    "tsn": set("\u030c"),                            # caron (š)
+    "luo": set(),
+    "aka": TONE_MARKS,
+    "ewe": TONE_MARKS | set("\u0303"),
+    "bam": TONE_MARKS | set("\u0303"),
+    "mlg": set("\u0300\u0302\u0303"),                # à/è, ô, ñ
+    "kin": set(),
+    "kik": set("\u0303"),                            # phonemic tilde (ĩ, ũ)
 }
 ALLOWED = {l: BASE[l] | MARKS[l] | DIGITS | {"'", " "} for l in BASE}
 
@@ -39,6 +137,10 @@ for code in BASE:
     cfg["mapping"][APOS] = "'"
     cfg["unicode_norm"] = "NFC"
     cfg["punc_set"] = cfg["punc_set"].replace("'", "")  # keep apostrophe
+    if code in ("amh", "tir"):
+        cfg["punc_set"] += ETHIOPIC_EXTRA_PUNC
+    if code == "amh":
+        cfg["mapping"].update(AMH_HOMOPHONE_MAP)
     norm_config[code] = cfg
 
 class UniqueKeyLoader(yaml.BaseLoader):
