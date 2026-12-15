@@ -42,6 +42,21 @@ def _language_partition(lang: str) -> str:
 def _shuffle_buffer_size() -> int:
     return max(1, int(os.environ.get("WAZOBIA_SHUFFLE_BUFFER_SIZE", "256")))
 
+def _hf_read_batch_size() -> int:
+    return max(1, int(os.environ.get("WAZOBIA_HF_READ_BATCH_SIZE", "32")))
+
+
+def _from_huggingface(dataset: IterableDataset) -> ray.data.Dataset:
+    try:
+        from ray.data._internal.datasource.huggingface_datasource import HuggingFaceDatasource
+
+        return ray.data.read_datasource(
+            HuggingFaceDatasource(dataset=dataset, batch_size=_hf_read_batch_size()),
+            concurrency=1,
+        )
+    except ImportError:
+        return ray.data.from_huggingface(dataset)
+
 def _unique_parquet_names(files: list[Path], shard_id: str) -> list[Path]:
     renamed = []
     for index, file in enumerate(sorted(files)):
@@ -536,7 +551,7 @@ class CorpusCompiler:
                     shard_dir = (Path(output_dir) / "staging" / utils.shard_id(entity["filename"])).resolve()
                     if shard_dir.exists():
                         shutil.rmtree(shard_dir)
-                    ray_ds_stream_ = ray.data.from_huggingface(corpus_hf)
+                    ray_ds_stream_ = _from_huggingface(corpus_hf)
                     u_words = (ds_config.exclude_annotations or {}).get(new_lang)
                     _, hit_cap = self._process_batches(
                         ray_ds_stream_,
@@ -622,7 +637,18 @@ class CorpusCompiler:
                 if exhausted:
                     exhausted_languages.add((name, lang_partition))
                     continue
-                ray_ds = ray.data.read_parquet(entity["filename"], filesystem=hf_fs)
+                keep_cols = None
+                if ds_config.exclude_cols:
+                    with hf_fs.open(entity["filename"], "rb") as parquet_file:
+                        parquet_cols = pq.ParquetFile(parquet_file).schema_arrow.names
+                    exclude_set = set(ds_config.exclude_cols)
+                    keep_cols = [col for col in parquet_cols if col not in exclude_set] or None
+                ray_ds = ray.data.read_parquet(
+                    entity["filename"],
+                    filesystem=hf_fs,
+                    columns=keep_cols,
+                    concurrency=1,
+                )
                 rename_cols = {
                     source: target
                     for source, target in (ds_config.columns or {}).items()
