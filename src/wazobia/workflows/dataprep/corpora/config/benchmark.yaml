@@ -11,6 +11,13 @@ corpora:
         - afrispeech_ibo: ibo
         - afrispeech_pcm: pcm
         - afrispeech_yor: yor
+      exclude_cols:
+        - snr_db
+        - noise_level_db
+        - speech_level_db
+        - speech_ratio
+        - duration_sec
+        - spectral_bandwidth_hz
       metrics:
         ter:
           - yor
@@ -27,9 +34,13 @@ corpora:
         - africanvoices_ibo: ibo
         - africanvoices_pcm: pcm
         - africanvoices_yor: yor
-      metrics:
-        ter:
-          - yor
+      exclude_cols:
+        - snr_db
+        - noise_level_db
+        - speech_level_db
+        - speech_ratio
+        - duration_sec
+        - spectral_bandwidth_hz
       metrics:
         ter:
           - yor
@@ -57,6 +68,17 @@ corpora:
         - lg_ug: lug
         - ln_cd: lin
         - luo_ke: luo
+      columns:
+        - transcription: transcript
+      exclude_cols:
+        - id
+        - num_samples
+        - path
+        - raw_transcription
+        - gender
+        - lang_id
+        - language
+        - lang_group_id
       metrics:
         ter:
           - yor
@@ -72,6 +94,13 @@ corpora:
         - naijavoices_hau: hau
         - naijavoices_ibo: ibo
         - naijavoices_yor: yor
+      exclude_cols:
+        - snr_db
+        - noise_level_db
+        - speech_level_db
+        - speech_ratio
+        - duration_sec
+        - spectral_bandwidth_hz
       metrics:
         ter:
           - yor
@@ -85,6 +114,13 @@ corpora:
         - validation: test
       languages:
         - yecs_yor: yor
+      exclude_cols:
+        - snr_db
+        - noise_level_db
+        - speech_level_db
+        - speech_ratio
+        - duration_sec
+        - spectral_bandwidth_hz
       metrics:
         ter:
           - yor
@@ -98,6 +134,13 @@ corpora:
         - test: test
       languages:
         - clearvoice_hau: hau
+      exclude_cols:
+        - snr_db
+        - noise_level_db
+        - speech_level_db
+        - speech_ratio
+        - duration_sec
+        - spectral_bandwidth_hz
 
   - igbosync:
       corpus_name: igbosync
@@ -108,6 +151,13 @@ corpora:
         - validation: test
       languages:
         - igbosync_ibo: ibo
+      exclude_cols:
+        - snr_db
+        - noise_level_db
+        - speech_level_db
+        - speech_ratio
+        - duration_sec
+        - spectral_bandwidth_hz
       metrics:
         ter:
           - ibo
@@ -121,26 +171,40 @@ corpora:
         - test: test
       languages:
         - ngpidgin_pcm: pcm
+      exclude_cols:
+        - snr_db
+        - noise_level_db
+        - speech_level_db
+        - speech_ratio
+        - duration_sec
+        - spectral_bandwidth_hz
 
   - waxalnlp:
       repo_id: google/WaxalNLP
       include_lang_as_arg: True
-      ingest_strategy: base
+      ingest_strategy: parquet
       splits:
         - test: test
       languages:
-        - aka_asr_v2: aka
-        - amh_asr_v2: amh
-        - ewe_asr: ewe
-        - ful_asr: ful
-        - lin_asr: lin
-        - lug_asr: lug
-        - mlg_asr: mlg
-        - orm_asr_v2: orm
-        - tir_asr_v2: tir
-        - sna_asr: sna
+        - aka: aka
+        - amh: amh
+        - ewe: ewe
+        - ful: ful
+        - lin: lin
+        - lug: lug
+        - mlg: mlg
+        - orm: orm
+        - tir: tir
+        - sna: sna
       columns:
         - transcription: transcript
+      dir_format: "data/ASR/{lang}/{lang}-{split}-*.parquet"
+      exclude_cols:
+        - id
+        - speaker_id
+        - language
+        - gender
+        - __index_level_0__
 
   - african_next_voices:
       repo_id: dsfsi-anv/za-african-next-voices
@@ -153,6 +217,25 @@ corpora:
         - sot: sot
         - xho: xho
         - tsn: tsn
+      exclude_cols:
+        - language
+        - split
+        - audio_id
+        - recorder_uuid
+        - type
+        - system_file_name
+        - file_name
+        - full_path
+        - domain
+        - topic
+        - scenario
+        - duration
+        - size_bytes
+        - microphone_device_id
+        - microphone_label
+        - signal_to_noise_ratio
+        - document_id
+        - source_document
 
   - multilingual_nchlt:
       repo_id: dsfsi-anv/multilingual-nchlt-dataset
@@ -167,3 +250,9 @@ corpora:
         - zul: zul
       columns:
         - text: transcript
+      exclude_cols:
+        - filename
+        - speaker
+        - language
+        - language_code
+        - gender

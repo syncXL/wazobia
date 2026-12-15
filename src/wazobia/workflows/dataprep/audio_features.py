@@ -34,13 +34,18 @@ class AudioFeatureProcessor:
 
         try:
             samples, sr = sf.read(io.BytesIO(orig), dtype="float32")
-            if samples.ndim != 1:
-                raise ValueError(f"expected mono, got shape {samples.shape}")
+            was_multichannel = False
+            if samples.ndim == 2:
+                samples = samples.mean(axis=1)
+                was_multichannel = True
+            elif samples.ndim != 1:
+                raise ValueError(f"expected 1D or 2D audio, got shape {samples.shape}")
 
             resampled_bytes = None
-            if sr != self.target_sr:
-                samples = librosa.resample(samples, orig_sr=sr, target_sr=self.target_sr)
-                sr = self.target_sr
+            if sr != self.target_sr or was_multichannel:
+                if sr != self.target_sr:
+                    samples = librosa.resample(samples, orig_sr=sr, target_sr=self.target_sr)
+                    sr = self.target_sr
                 buf = io.BytesIO()
                 sf.write(buf, samples, sr, format="WAV", subtype="PCM_16")
                 resampled_bytes = buf.getvalue()
