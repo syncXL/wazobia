@@ -848,11 +848,24 @@ def build_eval_yaml(
         default_flow_style=False,
     ).splitlines()
 
+    unique_languages = sorted(
+        {
+            (target_language or source_language).removesuffix("_ng")
+            for corpus in ds_configs.corpora.values()
+            for source_language, target_language in corpus.languages.items()
+        }
+    )
     aggregate_tasks = [
         {"id": "mean_wer", "config": "default", "split": "test", "lower_is_better": True},
-        {"id": "mean_wer_per_unq_lang", "config": "default", "split": "test", "lower_is_better": True},
+        *[
+            {"id": f"mean_wer_{lang}", "config": "default", "split": "test", "lower_is_better": True}
+            for lang in unique_languages
+        ],
         {"id": "mean_cer", "config": "default", "split": "test", "lower_is_better": True},
-        {"id": "mean_cer_per_unq_lang", "config": "default", "split": "test", "lower_is_better": True},
+        *[
+            {"id": f"mean_cer_{lang}", "config": "default", "split": "test", "lower_is_better": True}
+            for lang in unique_languages
+        ],
     ]
     performance_tasks = [
         {"id": "rtfx", "config": "default", "split": "test"},
