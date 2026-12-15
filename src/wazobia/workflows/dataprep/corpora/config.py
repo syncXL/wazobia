@@ -22,6 +22,7 @@ class Corpus:
     exclude_annotations: Mapping[str, Sequence[str]] | None = None
     annotation: Mapping[str, Sequence[str]] | None = None
     exclude_annotation: Mapping[str, Sequence[str]] | None = None
+    metrics: Mapping[str, Sequence[str]] = field(default_factory=dict)
 
 @dataclass(frozen=True, slots=True)
 class Corpora:

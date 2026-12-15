@@ -254,22 +254,9 @@ def text_normalize(
     # The lookaround enables overlapping pattern matches to be replaced
 
     if remove_numbers:
-
-        digits_pattern = "[" + config["digit_set"]
-
-        digits_pattern += "]+"
-
-        complete_digit_pattern = (
-            r"^"
-            + digits_pattern
-            + r"(?=\s)|(?<=\s)"
-            + digits_pattern
-            + r"(?=\s)|(?<=\s)"
-            + digits_pattern
-            + "$"
-        )
-
-        normalized_text = re.sub(complete_digit_pattern, " ", normalized_text)
+        digits_pattern = "[" + config["digit_set"] + "]+"
+        normalized_text = re.sub(digits_pattern, " ", normalized_text)
+        normalized_text = "".join(" " if ch.isdigit() else ch for ch in normalized_text)
 
     if config["rm_diacritics"]:
         normalized_text = unidecode(normalized_text)
@@ -300,7 +287,7 @@ def _lowercase_sentence_initial(match):
 def wazobia_normalize(text, lang, remove_numbers=True):
     assert lang in ALLOWED, lang
     text = text_normalize(text, lang, remove_numbers=remove_numbers) 
-    allowed = ALLOWED[lang]
+    allowed = ALLOWED[lang] if not remove_numbers else (ALLOWED[lang] - DIGITS)
     text = "".join(
         ch if all(c in allowed for c in unicodedata.normalize("NFD", ch)) else " "
         for ch in text

@@ -8,7 +8,7 @@ from wazobia.workflows.dataprep.syllabify import syllabify, tone_numbers_only
 
 
 class TextProcessor:
-    def __init__(self, lang : str, remove_numbers=False, unuttered_words:list[str] | None = None, normalizer: str | None = None):
+    def __init__(self, lang : str, remove_numbers=True, unuttered_words:list[str] | None = None, normalizer: str | None = None):
         self.pattern = None
         if unuttered_words:
             self.pattern = re.compile(r"\b(?:" + "|".join(map(re.escape, unuttered_words)) + r")\b")

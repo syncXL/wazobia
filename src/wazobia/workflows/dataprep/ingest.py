@@ -76,6 +76,10 @@ class DataPrepCLI:
         config_name: str = "corpora",
         max_duration_s: float | None = None,
         max_samples: int | None = None,
+        generate_eval_yaml: bool = False,
+        name: str = "Wazobia ASR Leaderboard",
+        description: str = "Evaluates ASR models across diverse African speech benchmarks.",
+        evaluation_framework: str = "wazobia-bench",
     ) -> None:
         self.configs = self._load_configs(config_name)
         out_root = Path(output_dir)
@@ -115,6 +119,20 @@ class DataPrepCLI:
         failed = self.storage.upload([readme_path], local_dir=output_dir)
         if failed:
             raise ValueError(f"Failed to upload dataset README {failed}")
+        if generate_eval_yaml:
+            eval_path = out_root / "eval.yaml"
+            eval_path.write_text(
+                base.build_eval_yaml(
+                    self.configs,
+                    name=name,
+                    description=description,
+                    evaluation_framework=evaluation_framework,
+                ),
+                encoding="utf-8",
+            )
+            failed = self.storage.upload([eval_path], local_dir=output_dir)
+            if failed:
+                raise ValueError(f"Failed to upload eval.yaml {failed}")
 
     def run_full(self, output_dir: str, load_from_hf: bool = False, config_name: str = "corpora"):
         self._run_pipeline(output_dir, load_from_hf=load_from_hf, config_name=config_name)
@@ -126,6 +144,9 @@ class DataPrepCLI:
         max_duration_s: float = 18_000,
         max_samples: int = 15_000,
         config_name: str = "benchmark",
+        name: str = "Wazobia ASR Leaderboard",
+        description: str = "Evaluates ASR models across diverse African speech benchmarks.",
+        evaluation_framework: str = "wazobia-bench",
     ):
         self._run_pipeline(
             output_dir,
@@ -133,7 +154,40 @@ class DataPrepCLI:
             config_name=config_name,
             max_duration_s=max_duration_s,
             max_samples=max_samples,
+            generate_eval_yaml=True,
+            name=name,
+            description=description,
+            evaluation_framework=evaluation_framework,
         )
+
+    def generate_eval_yaml(
+        self,
+        output_dir: str,
+        config_name: str = "benchmark",
+        name: str = "Wazobia ASR Leaderboard",
+        description: str = "Evaluates ASR models across diverse African speech benchmarks.",
+        evaluation_framework: str = "wazobia-bench",
+        upload: bool = True,
+    ) -> Path:
+        """Generate eval.yaml from a corpus config and optionally upload it to Hugging Face."""
+        configs = self._load_configs(config_name)
+        out_root = Path(output_dir)
+        out_root.mkdir(parents=True, exist_ok=True)
+        eval_path = out_root / "eval.yaml"
+        eval_path.write_text(
+            base.build_eval_yaml(
+                configs,
+                name=name,
+                description=description,
+                evaluation_framework=evaluation_framework,
+            ),
+            encoding="utf-8",
+        )
+        if upload:
+            failed = self.storage.upload([eval_path], local_dir=output_dir)
+            if failed:
+                raise ValueError(f"Failed to upload eval.yaml {failed}")
+        return eval_path
 
 
 if __name__ == "__main__":

@@ -76,6 +76,22 @@ def load_yaml[T](path: str | Path, schema: type[T]) -> T:
 					values[key] = {k: v for item in value if isinstance(item, dict) for k, v in item.items()}
 				elif value is None:
 					values[key] = {}
+			metrics_value = values.get("metrics")
+			if isinstance(metrics_value, list):
+				merged_metrics: dict[str, list[str]] = {}
+				for item in metrics_value:
+					if isinstance(item, dict):
+						for m_name, m_langs in item.items():
+							lang_list = [m_langs] if isinstance(m_langs, str) else list(m_langs or ())
+							merged_metrics.setdefault(m_name, []).extend(lang_list)
+				values["metrics"] = merged_metrics
+			elif isinstance(metrics_value, dict):
+				values["metrics"] = {
+					m_name: ([m_langs] if isinstance(m_langs, str) else list(m_langs or ()))
+					for m_name, m_langs in metrics_value.items()
+				}
+			elif metrics_value is None:
+				values["metrics"] = {}
 			for key in ("exclude_cols", "split_weight"):
 				if values.get(key) is None:
 					values[key] = None

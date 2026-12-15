@@ -11,6 +11,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 import ray
+import yaml
 from datasets import Audio, Features, IterableDataset, load_dataset
 from huggingface_hub import HfFileSystem
 
@@ -262,7 +263,7 @@ class CorpusCompiler:
         output_path,
         unuttered_words: Sequence[str] | None = None,
         audio_column: str = "audio",
-        remove_numbers=False,
+        remove_numbers: bool = True,
         normalizer: str | None = None,
         max_duration_s: float | None = None,
         max_samples: int | None = None,
@@ -516,9 +517,20 @@ class CorpusCompiler:
                     exhausted_languages.add((name, lang_partition))
                     continue
                 if ds_config.include_lang_as_arg:
-                    corpus_hf = load_dataset(ds_config.repo_id, lang, split=split, streaming=True)
+                    corpus_hf = load_dataset(
+                        ds_config.repo_id,
+                        lang,
+                        split=split,
+                        streaming=True,
+                        token=env_config.settings.hf_token,
+                    )
                 else:
-                    corpus_hf = load_dataset(ds_config.repo_id, split=split, streaming=True)
+                    corpus_hf = load_dataset(
+                        ds_config.repo_id,
+                        split=split,
+                        streaming=True,
+                        token=env_config.settings.hf_token,
+                    )
                 try:
                     corpus_hf = self._prepare_data(corpus_hf, ds_config.exclude_cols, ds_config.columns)
                     shard_dir = (Path(output_dir) / "staging" / utils.shard_id(entity["filename"])).resolve()
@@ -769,6 +781,97 @@ def build_dataset_readme(ds_configs: config.Corpora) -> str:
         for split in sorted(split_map):
             lines += [f"  - split: {split}", f"    path: data/corpus={next(iter(split_map[split]))[0]}/split={split}/language={next(iter(split_map[split]))[1]}/*.parquet"]
     lines += ["---", "", "# Wazobia ASR Dataset", "", "Speech datasets processed into a common schema. Configurations are generated from the ingestion registry.", ""]
+    return "\n".join(lines)
+
+
+def _corpus_language_metrics(corpus: config.Corpus, short_language: str) -> list[str]:
+    """Return ordered metrics supported for a corpus language (wer and cer by default)."""
+    supported = ["wer", "cer"]
+    for metric_name, langs in corpus.metrics.items():
+        metric_key = metric_name.lower()
+        if isinstance(langs, str):
+            lang_set = {langs.removesuffix("_ng")}
+        else:
+            lang_set = {lang.removesuffix("_ng") for lang in langs}
+        if short_language in lang_set or "*" in lang_set:
+            if metric_key not in supported:
+                supported.append(metric_key)
+    return supported
+
+
+def _format_yaml_tasks(tasks: Sequence[dict[str, object]]) -> list[str]:
+    dumped = yaml.safe_dump(list(tasks), sort_keys=False, allow_unicode=True, default_flow_style=False)
+    return ["  " + line if line else "" for line in dumped.splitlines()]
+
+
+def build_eval_yaml(
+    ds_configs: config.Corpora,
+    name: str = "Wazobia ASR Leaderboard",
+    description: str = "Evaluates ASR models across diverse African speech benchmarks.",
+    evaluation_framework: str = "wazobia-bench",
+) -> str:
+    """Create an Open ASR Leaderboard-compatible eval.yaml from the benchmark registry."""
+    header = yaml.safe_dump(
+        {
+            "name": name,
+            "description": description,
+            "evaluation_framework": evaluation_framework,
+        },
+        sort_keys=False,
+        allow_unicode=True,
+        default_flow_style=False,
+    ).splitlines()
+
+    aggregate_tasks = [
+        {"id": "mean_wer", "config": "default", "split": "test", "lower_is_better": True},
+        {"id": "mean_wer_per_unq_lang", "config": "default", "split": "test", "lower_is_better": True},
+        {"id": "mean_cer", "config": "default", "split": "test", "lower_is_better": True},
+        {"id": "mean_cer_per_unq_lang", "config": "default", "split": "test", "lower_is_better": True},
+    ]
+    performance_tasks = [
+        {"id": "rtfx", "config": "default", "split": "test"},
+    ]
+
+    lines = [
+        *header,
+        "tasks:",
+        "  # Mean/Aggregate tasks",
+        *_format_yaml_tasks(aggregate_tasks),
+        "",
+        "  # Performance metric",
+        *_format_yaml_tasks(performance_tasks),
+    ]
+
+    seen_config_splits: set[tuple[str, str]] = set()
+    for _, corpus in ds_configs.corpora.items():
+        corpus_name = (corpus.corpus_name or corpus.repo_id.split("/")[-1]).lower()
+        target_splits = list(dict.fromkeys(
+            (target_split or source_split)
+            for source_split, target_split in corpus.splits.items()
+        ))
+        corpus_tasks: list[dict[str, object]] = []
+        for source_language, target_language in corpus.languages.items():
+            short_language = (target_language or source_language).removesuffix("_ng")
+            config_name = f"{corpus_name}_{short_language}"
+            supported_metrics = _corpus_language_metrics(corpus, short_language)
+            for split in target_splits:
+                if (config_name, split) in seen_config_splits:
+                    continue
+                seen_config_splits.add((config_name, split))
+                id_prefix = config_name if len(target_splits) == 1 else f"{config_name}_{split}"
+                for metric in supported_metrics:
+                    corpus_tasks.append(
+                        {
+                            "id": f"{id_prefix}_{metric}",
+                            "config": config_name,
+                            "split": split,
+                            "lower_is_better": True,
+                        }
+                    )
+        if corpus_tasks:
+            lines += ["", f"  # {corpus_name} tasks", *_format_yaml_tasks(corpus_tasks)]
+
+    lines.append("")
     return "\n".join(lines)
     
 

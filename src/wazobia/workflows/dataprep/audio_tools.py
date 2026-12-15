@@ -29,6 +29,8 @@ def map_to_target_schema(
 
     text_column = "transcription" if "transcription" in batch.column_names else "transcript" if "transcript" in batch.column_names else "text"
     if text_column != "text":
+        if "text" in batch.column_names:
+            batch = batch.drop(["text"])
         batch = batch.rename_columns({text_column: "text"})
     audio_column = audio_col
     if audio_column != "audio":
