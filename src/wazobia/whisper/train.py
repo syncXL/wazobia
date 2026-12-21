@@ -12,6 +12,12 @@ from .model import setup_processor_and_model
 from .trainer import setup_trainer
 from .tools import  average_checkpoints_and_upload
 
+import logging
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+
 @hydra.main(version_base=None, config_path="configs", config_name="whisper_small")
 def main(cfg: DictConfig) -> None:
     print(OmegaConf.to_yaml(cfg))

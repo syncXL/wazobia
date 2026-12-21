@@ -184,7 +184,7 @@ model:
         language: yo
         split: validation
         streaming: true
-      - name: africanvoices_pcm
+      - name: ngpidgin_pcm
         language: pcm
         split: validation
         streaming: true
