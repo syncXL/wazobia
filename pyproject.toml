@@ -6,7 +6,7 @@ readme = "README.md"
 authors = [
     { name = "syncXL", email = "xlegend1251@gmail.com" }
 ]
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12"
 dependencies = [
     "datasets>=5.0.1",
     "evaluate>=0.4.6",
