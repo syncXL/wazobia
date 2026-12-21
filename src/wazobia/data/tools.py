@@ -25,7 +25,7 @@ def prepare_augment_manifest(
     if not abs_manifest.exists():
         with (
             src_manifest.open("r", encoding="utf-8") as fin, 
-            abs_manifest.open("ww", encoding="utf-8") as fout,
+            abs_manifest.open("w", encoding="utf-8") as fout,
         ):
             for line in fin:
                 item = json.loads(line)
