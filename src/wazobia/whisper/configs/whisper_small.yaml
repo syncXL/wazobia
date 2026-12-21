@@ -205,6 +205,7 @@ trainer:
   weight_decay: 0.01
   warmup_steps: 500
   gradient_checkpointing: true
+  load_best_model_at_end: false
   num_workers: 4
   eval_steps: 500
   save_steps: 500
