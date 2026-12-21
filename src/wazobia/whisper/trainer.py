@@ -46,7 +46,7 @@ def setup_trainer(
         metric_for_best_model="wer",
         greater_is_better=False,
         logging_steps=cfg.trainer.get("logging_steps", 50),
-        report_to=cfg.trainer.get("report_to", ["tensorboard"]),
+        report_to=list(cfg.trainer.get("report_to", ["tensorboard"])),
         push_to_hub=cfg.trainer.get("push_to_hub", False),
         hub_model_id=cfg.trainer.get("hub_model_id", None),
         seed=cfg.get("seed", 42),
