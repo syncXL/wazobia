@@ -6,7 +6,7 @@ dist/
 wheels/
 *.egg-info
 bucket/
-data/
+/data/
 /ledger/
 .env
 # Virtual environments
