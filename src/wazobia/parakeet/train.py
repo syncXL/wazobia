@@ -7,7 +7,6 @@ from typing import Union
 import lightning.pytorch as pl
 from omegaconf import DictConfig, OmegaConf, open_dict
 
-from huggingface_hub import sync_bucket
 from nemo.collections.asr.models import ASRModel
 from nemo.collections.asr.losses.rnnt import RNNTLoss
 from nemo.core.config import hydra_runner
@@ -18,30 +17,6 @@ from nemo.utils.trainer_utils import resolve_trainer_cfg
 
 from wazobia.parakeet.dataprep import module as dm_
 from wazobia.parakeet.tokenizer import NemoTokenizer, TokenizerProtocol
-
-
-def prepare_augment_manifest(
-    bucket_uri: str, local_dir: str, manifest_name: str
-) -> str:
-    local_path = Path(local_dir).resolve()
-    local_path.mkdir(parents=True, exist_ok=True)
-
-    sync_bucket(bucket_uri, str(local_path))
-
-    src_manifest = local_path / manifest_name
-    abs_manifest = local_path / f"abs_{manifest_name}"
-
-    if not abs_manifest.exists():
-        with (
-            src_manifest.open("r", encoding="utf-8") as fin, 
-            abs_manifest.open("ww", encoding="utf-8") as fout,
-        ):
-            for line in fin:
-                item = json.loads(line)
-                item["audio_filepath"] = str(local_path / item["audio_filepath"])
-                fout.write(json.dumps(item) + "\n")
-
-    return str(abs_manifest)
 
 
 def get_base_model(trainer: pl.Trainer, cfg: DictConfig) -> ASRModel:
