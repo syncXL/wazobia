@@ -1,0 +1,210 @@
+seed: 42
+avg_top_k: 3
+avg_metric: eval_wer
+averaged_output_dir: ./outputs/whisper-small-wazobia/averaged
+
+model:
+  model_id: openai/whisper-small
+  data_path: nolimitsxl/wazobia-asr
+  beta_l: 0.5
+  beta_s: 0.5
+
+  # Language tag embedding initialization: new_token: source_token
+  lang_map:
+    "<|ig|>": "<|yo|>"
+    "<|pcm|>": "<|en|>"
+
+  # Built-in Whisper encoder SpecAugment (applied during train only)
+  spec_augment:
+    mask_time_prob: 0.05
+    mask_time_length: 10
+    mask_time_min_masks: 2
+    mask_feature_prob: 0.04
+    mask_feature_length: 10
+    mask_feature_min_masks: 2
+
+  # Sampling weights / durations per subset (must match `name` in hf_data_cfg)
+  data_dist: data/metrics/metrics.tsv
+
+  train_ds:
+    sample_rate: 16000
+    audio_key: audio
+    text_key: text
+    min_duration: 0.5
+    max_duration: 30.0
+    shuffle_n: 1000
+    cycle: true
+    augmentor: null
+    hf_data_cfg:
+      - name: afrispeech_hau
+        language: ha
+        split: train
+        streaming: true
+      - name: afrispeech_ibo
+        language: ig
+        split: train
+        streaming: true
+      - name: afrispeech_pcm
+        language: pcm
+        split: train
+        streaming: true
+      - name: afrispeech_yor
+        language: yo
+        split: train
+        streaming: true
+      - name: africanvoices_hau
+        language: ha
+        split: train
+        streaming: true
+      - name: africanvoices_ibo
+        language: ig
+        split: train
+        streaming: true
+      - name: africanvoices_pcm
+        language: pcm
+        split: train
+        streaming: true
+      - name: africanvoices_yor
+        language: yo
+        split: train
+        streaming: true
+      - name: fleurs_hau
+        language: ha
+        split: train
+        streaming: true
+      - name: fleurs_ibo
+        language: ig
+        split: train
+        streaming: true
+      - name: fleurs_yor
+        language: yo
+        split: train
+        streaming: true
+      - name: igbosync_ibo
+        language: ig
+        split: train
+        streaming: true
+      - name: naijavoices_hau
+        language: ha
+        split: train
+        streaming: true
+      - name: naijavoices_ibo
+        language: ig
+        split: train
+        streaming: true
+      - name: naijavoices_yor
+        language: yo
+        split: train
+        streaming: true
+      - name: ngpidgin_pcm
+        language: pcm
+        split: train
+        streaming: true
+      - name: naed_eng
+        language: en
+        split: train
+        streaming: true
+      - name: openbible_hau
+        language: ha
+        split: train
+        streaming: true
+      - name: openbible_ibo
+        language: ig
+        split: train
+        streaming: true
+      - name: openbible_yor
+        language: yo
+        split: train
+        streaming: true
+      - name: openslr_eng
+        language: en
+        split: train
+        streaming: true
+      - name: openslr_yor
+        language: yo
+        split: train
+        streaming: true
+      - name: udnaija_pcm
+        language: pcm
+        split: train
+        streaming: true
+      - name: clearvoice_hau
+        language: ha
+        split: train
+        streaming: true
+      - name: yecs_yor
+        language: yo
+        split: train
+        streaming: true
+      - name: yfacc_yor
+        language: yo
+        split: train
+        streaming: true
+      - name: youversion_hau
+        language: ha
+        split: train
+        streaming: true
+      - name: youversion_ibo
+        language: ig
+        split: train
+        streaming: true
+      - name: youversion_yor
+        language: yo
+        split: train
+        streaming: true
+
+  valid_ds:
+    sample_rate: 16000
+    audio_key: audio
+    text_key: text
+    min_duration: 0.5
+    max_duration: 30.0
+    shuffle_n: 0
+    cycle: false
+    augmentor: null
+    hf_data_cfg:
+      - name: fleurs_hau
+        language: ha
+        split: validation
+        streaming: true
+      - name: fleurs_ibo
+        language: ig
+        split: validation
+        streaming: true
+      - name: fleurs_yor
+        language: yo
+        split: validation
+        streaming: true
+      - name: africanvoices_pcm
+        language: pcm
+        split: validation
+        streaming: true
+      - name: naed_eng
+        language: en
+        split: validation
+        streaming: true
+
+  test_ds: null
+
+trainer:
+  output_dir: ./outputs/whisper-small-wazobia
+  batch_size: 16
+  eval_batch_size: 8
+  grad_accum_steps: 2
+  max_steps: 5000
+  learning_rate: 1.0e-5
+  weight_decay: 0.01
+  warmup_steps: 500
+  gradient_checkpointing: true
+  num_workers: 4
+  eval_steps: 500
+  save_steps: 500
+  save_total_limit: 3
+  generation_max_length: 225
+  logging_steps: 50
+  report_to:
+    - tensorboard
+  resume_from_checkpoint: auto
+  do_test: false
+  push_to_hub: false
+  hub_model_id: nolimitsxl/whisper-small-wazobia

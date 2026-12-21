@@ -16,8 +16,8 @@ from datasets import Audio, Features, IterableDataset, load_dataset
 from huggingface_hub import HfFileSystem
 
 from wazobia import settings as env_config
-from wazobia.file_manager import manager
-from wazobia.ledger import ledger
+from wazobia.parakeet.file_manager import manager
+from wazobia.parakeet.ledger import ledger
 from wazobia.workflows.dataprep import (
     audio_features,
     audio_tools,
@@ -855,6 +855,15 @@ def build_eval_yaml(
             for source_language, target_language in corpus.languages.items()
         }
     )
+    ter_languages = sorted(
+        {
+            short_language
+            for corpus in ds_configs.corpora.values()
+            for source_language, target_language in corpus.languages.items()
+            for short_language in [(target_language or source_language).removesuffix("_ng")]
+            if "ter" in _corpus_language_metrics(corpus, short_language)
+        }
+    )
     aggregate_tasks = [
         {"id": "mean_wer", "config": "default", "split": "test", "lower_is_better": True},
         *[
@@ -866,6 +875,17 @@ def build_eval_yaml(
             {"id": f"mean_cer_{lang}", "config": "default", "split": "test", "lower_is_better": True}
             for lang in unique_languages
         ],
+        *(
+            [
+                {"id": "mean_ter", "config": "default", "split": "test", "lower_is_better": True},
+                *[
+                    {"id": f"mean_ter_{lang}", "config": "default", "split": "test", "lower_is_better": True}
+                    for lang in ter_languages
+                ],
+            ]
+            if ter_languages
+            else []
+        ),
     ]
     performance_tasks = [
         {"id": "rtfx", "config": "default", "split": "test"},

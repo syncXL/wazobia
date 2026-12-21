@@ -1,10 +1,13 @@
+import json
 import copy
 import time
+from pathlib import Path
 from typing import Union
 
 import lightning.pytorch as pl
 from omegaconf import DictConfig, OmegaConf, open_dict
 
+from huggingface_hub import sync_bucket
 from nemo.collections.asr.models import ASRModel
 from nemo.collections.asr.losses.rnnt import RNNTLoss
 from nemo.core.config import hydra_runner
@@ -13,8 +16,32 @@ from nemo.utils.exp_manager import exp_manager
 from nemo.utils.get_rank import is_global_rank_zero
 from nemo.utils.trainer_utils import resolve_trainer_cfg
 
-from wazobia.dataprep import module as dm_
-from wazobia.tokenizer import NemoTokenizer, TokenizerProtocol
+from wazobia.parakeet.dataprep import module as dm_
+from wazobia.parakeet.tokenizer import NemoTokenizer, TokenizerProtocol
+
+
+def prepare_augment_manifest(
+    bucket_uri: str, local_dir: str, manifest_name: str
+) -> str:
+    local_path = Path(local_dir).resolve()
+    local_path.mkdir(parents=True, exist_ok=True)
+
+    sync_bucket(bucket_uri, str(local_path))
+
+    src_manifest = local_path / manifest_name
+    abs_manifest = local_path / f"abs_{manifest_name}"
+
+    if not abs_manifest.exists():
+        with (
+            src_manifest.open("r", encoding="utf-8") as fin, 
+            abs_manifest.open("ww", encoding="utf-8") as fout,
+        ):
+            for line in fin:
+                item = json.loads(line)
+                item["audio_filepath"] = str(local_path / item["audio_filepath"])
+                fout.write(json.dumps(item) + "\n")
+
+    return str(abs_manifest)
 
 
 def get_base_model(trainer: pl.Trainer, cfg: DictConfig) -> ASRModel:
@@ -82,7 +109,6 @@ def update_tokenizer(asr_model: ASRModel, tokenizer_dir: Union[str, DictConfig],
         if joint_state is not None:
             asr_model.joint.load_state_dict(joint_state)
     return asr_model
-
 
 def setup_tokenizer(tokenizer_dir: Union[str, DictConfig]) -> TokenizerProtocol:
     tokenizer = NemoTokenizer(tokenizer_dir)
@@ -166,9 +192,6 @@ def restore_tdt_loss(asr_model: ASRModel):
             f"num_extra_outputs={num_extra}, durations={durations}"
         )
 
-
-    
-
 def check_vocabulary(asr_model: ASRModel, cfg: DictConfig) -> tuple[ASRModel, TokenizerProtocol]:
     tokenizer = None
     if hasattr(cfg.model.tokenizer, 'update_tokenizer') and cfg.model.tokenizer.update_tokenizer:
@@ -220,7 +243,19 @@ def main(cfg):
 
     trainer.fit(asr_model, datamodule=datamodule)
 
+## Tokenizer Training:
+    # - Let's follow what Parakeet did
+    # The trained by also balancing their language ds
+    # then they trained based on tokens and calculated their compression rate
+## Data Collation - Done 
+
+## Data AUgmentation
+## Model Preparation
+
+
+## Loss and Lr sched and optimizer
+## Fine tune techniques they used
 
 ## Callbacks
-## check the errors on fongbe
-##
+# HF Upload
+#

@@ -2,7 +2,7 @@ import json
 from typing import Any
 
 from pathlib import Path
-from wazobia.ledger import entity
+from wazobia.parakeet.ledger import entity
 
 class JSONRepo:
     def __init__(self, root_dir : str, repo: entity.Repo, strict=False):

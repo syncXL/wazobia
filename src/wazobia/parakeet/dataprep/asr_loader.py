@@ -6,11 +6,14 @@ from typing import Any, Iterator
 
 import numpy as np
 import torch
+from nemo.collections.asr.parts.preprocessing.perturb import process_augmentations
+from nemo.collections.asr.parts.preprocessing.segment import AudioSegment
+
 from torch import Tensor
 from torch.utils.data import IterableDataset, Dataset
-from wazobia.dataprep.audio import decode_audio_sample
-from wazobia.dataprep.config import SliceConfig
-from wazobia.tokenizer import TokenizerProtocol
+from wazobia.parakeet.dataprep.audio import decode_audio_sample
+from wazobia.parakeet.dataprep.config import SliceConfig
+from wazobia.parakeet.tokenizer import TokenizerProtocol
 
 
 
@@ -29,7 +32,7 @@ def collate_asr_audio_batch(samples: list[tuple[np.ndarray, list[int]]], pad_int
     max_wav_len = int(wav_length.max().item())
     batch_size = len(samples)
     audio = torch.zeros((batch_size, max_wav_len), dtype=torch.float32)
-    tokens = torch.full((batch_size, max_tok_len), fill_value=pad_int, dtype=torch.float32)
+    tokens = torch.full((batch_size, max_tok_len), fill_value=pad_int, dtype=torch.long)
 
     for i, (wav, token) in enumerate(samples):
         wav_t = torch.as_tensor(wav, dtype=torch.float32)
@@ -71,6 +74,10 @@ class ASRDataset(IterableDataset):
         self._pass = 0
         self._rng = random.Random(self.seed)
         self.cycle = bool(cfg.cycle)
+        self.augmentor = None
+        if getattr(cfg, "augmentor", None):
+            self.augmentor = process_augmentations(cfg.augmentor)
+
 
 
     def state_dict(self) -> dict[str, Any]:
@@ -104,6 +111,14 @@ class ASRDataset(IterableDataset):
         if batch:
             yield collate_asr_audio_batch(batch, pad_id)
 
+    def _augment_wav(self, wav):
+        if self.augmentor is None:
+            return wav
+
+        seg = AudioSegment(samples=wav, sample_rate=self.sample_rate)
+        self.augmentor.perturb(seg)
+        return seg.samples
+
     def __iter__(self) -> Iterator[ASRBatch]:
         while True:
             if self._pass > 0 and hasattr(self.dataset, "set_epoch"):
@@ -122,6 +137,14 @@ class ASRDataset(IterableDataset):
                 dur = raw_sample.get("duration_sec", None) or len(wav) / sr
                 if dur < self.min_duration or dur > self.max_duration:
                     continue
+
+                try:
+                    wav = self._augment_wav(wav)
+                except Exception as exc:
+                    print(exc)
+                    continue
+
+                dur = len(wav) / sr
 
                 tokens = self.tokenizer.encode(raw_sample["text"])
                 buf.append((dur, wav, tokens))

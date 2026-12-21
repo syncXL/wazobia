@@ -1,5 +1,6 @@
 from pathlib import Path
-from wazobia.ledger import repo, entity
+from wazobia.parakeet.ledger import repo
+from wazobia.parakeet.ledger import entity
 
 class CorpusLedger:
     def __init__(self, root_dir,repo_id, repo_type, strict=False):

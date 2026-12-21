@@ -11,7 +11,7 @@ import pyarrow as pa
 import ray
 
 from wazobia import settings
-from wazobia.file_manager import manager
+from wazobia.parakeet.file_manager import manager
 from wazobia.workflows.dataprep import (
     metrics,
     utils,
