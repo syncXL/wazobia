@@ -42,7 +42,7 @@ def setup_trainer(
         save_strategy="steps",
         save_steps=cfg.trainer.get("save_steps", 500),
         save_total_limit=cfg.trainer.get("save_total_limit", 3),
-        load_best_model_at_end=eval_dataset is not None,
+        load_best_model_at_end=cfg.trainer.get("load_best_model_at_end", False),
         metric_for_best_model="wer",
         greater_is_better=False,
         logging_steps=cfg.trainer.get("logging_steps", 50),
