@@ -34,7 +34,16 @@ model:
     max_duration: 30.0
     shuffle_n: 1000
     cycle: true
-    augmentor: null
+    augmentor:
+      noise:
+        manifest_path: ???
+        prob: 0.4
+        min_snr_db: 5
+        max_snr_db: 20
+      impulse:
+        manifest_path: ???
+        prob: 0.3
+        shift_impulse: true
     hf_data_cfg:
       - name: afrispeech_hau
         language: ha

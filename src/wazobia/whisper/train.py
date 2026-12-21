@@ -47,7 +47,7 @@ def main(cfg: DictConfig) -> None:
     resume_ckpt = cfg.trainer.get("resume_from_checkpoint", None)
     if resume_ckpt == "auto":
         output_dir = Path(cfg.trainer.output_dir)
-        has_ckpts = any(output_dir.glob("checkpoint-*")) if output_dir.exists()
+        has_ckpts = any(output_dir.glob("checkpoint-*")) if output_dir.exists() else False
         resume_ckpt = True if has_ckpts else None
 
     trainer.train(resume_from_checkpoint=resume_ckpt)
